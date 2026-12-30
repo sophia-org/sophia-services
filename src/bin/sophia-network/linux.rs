@@ -4,16 +4,23 @@ use super::{Host, Kind, Route, netlink};
 use std::{
     env, io,
     os::fd::{AsRawFd, FromRawFd, OwnedFd},
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 const SOCKET: &str = "SOPHIA_SERVICE_HOST_FD";
-/// Well inside the three seconds after which the value is withdrawn.
+/// For everything in one reading, well inside the three seconds after which the
+/// value is withdrawn.
 const PATIENCE: Duration = Duration::from_millis(500);
+
+/// `ethtool_link_settings`, whose first number is the command.
+type LinkSettings = [u32; 12];
+const GET_LINK_SETTINGS: u32 = 0x4c;
 
 pub struct Source {
     socket: OwnedFd,
     sequence: u32,
+    /// The kernel may still have more of the last answer.
+    unfinished: bool,
     buffer: Vec<u8>,
 }
 
@@ -58,7 +65,11 @@ impl Source {
         }
         Ok(Self {
             socket,
-            sequence: 0,
+            // Not where an earlier provider on the same socket began.
+            sequence: SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |time| time.subsec_nanos()),
+            unfinished: false,
             // The kernel fills at most 32 KiB for one part of an answer.
             buffer: vec![0; 64 * 1024],
         })
@@ -70,24 +81,18 @@ impl Source {
         Self {
             socket: std::fs::File::open("/dev/null").unwrap().into(),
             sequence: 0,
+            unfinished: false,
             buffer: Vec::new(),
         }
     }
 
-    fn ask(
-        &mut self,
-        question: u16,
-        wanted: u16,
-        family: i32,
-        mut each: impl FnMut(&[u8]) -> io::Result<()>,
-    ) -> io::Result<()> {
+    fn send(&mut self, question: u16, family: i32) -> io::Result<()> {
         self.sequence = self.sequence.wrapping_add(1);
         let request = netlink::request(question, self.sequence, family as u8);
-        let fd = self.socket.as_raw_fd();
         // SAFETY: the pointer and length describe `request`.
         let sent = unsafe {
             libc::send(
-                fd,
+                self.socket.as_raw_fd(),
                 request.as_ptr().cast(),
                 request.len(),
                 libc::MSG_DONTWAIT,
@@ -96,67 +101,107 @@ impl Source {
         if sent < 0 {
             return Err(io::Error::last_os_error());
         }
-        let end = Instant::now() + PATIENCE;
-        loop {
-            let left = end.saturating_duration_since(Instant::now());
-            let mut ready = libc::pollfd {
-                fd,
-                events: libc::POLLIN,
-                revents: 0,
-            };
-            // SAFETY: `ready` is one valid entry.
-            match unsafe { libc::poll(&raw mut ready, 1, left.as_millis() as i32) } {
-                0 => return Err(io::ErrorKind::TimedOut.into()),
-                count if count < 0 => return Err(io::Error::last_os_error()),
-                _ => {}
-            }
-            // With MSG_TRUNC the result is the whole length, even if cut short.
-            // SAFETY: the pointer and length describe `buffer`.
-            let length = unsafe {
-                libc::recv(
-                    fd,
-                    self.buffer.as_mut_ptr().cast(),
-                    self.buffer.len(),
-                    libc::MSG_DONTWAIT | libc::MSG_TRUNC,
-                )
-            };
-            if length < 0 {
-                return Err(io::Error::last_os_error());
-            }
-            let part = self.buffer.get(..length as usize);
-            let part = part.filter(|part| !part.is_empty());
-            let part = part.ok_or_else(netlink::invalid)?;
-            if netlink::answer(part, self.sequence, wanted, &mut each)? {
-                return Ok(());
-            }
-        }
+        self.unfinished = true;
+        Ok(())
     }
 
-    /// Tells Wi-Fi from wire. The kernel refuses this older question alike for a
-    /// wired device and for Wi-Fi 7, and may not know it at all, so only a refusal
-    /// from a device with an ordinary queue means wired.
-    fn medium(&self, device: &netlink::Device) -> Kind {
-        // SAFETY: an all-zero request is valid.
-        let mut request: libc::ifreq = unsafe { std::mem::zeroed() };
-        if device.name.len() >= request.ifr_name.len() {
-            return Kind::Other;
+    /// The length of the next part of an answer in the buffer.
+    fn receive(&mut self, end: Instant) -> io::Result<usize> {
+        let left = end.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(io::ErrorKind::TimedOut.into());
         }
-        for (to, from) in request.ifr_name.iter_mut().zip(device.name.bytes()) {
-            *to = from as libc::c_char;
+        let mut ready = libc::pollfd {
+            fd: self.socket.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        // SAFETY: `ready` is one valid entry.
+        match unsafe { libc::poll(&raw mut ready, 1, left.as_millis() as i32) } {
+            0 => {
+                // Nothing is queued, so nothing is left to clear away either.
+                self.unfinished = false;
+                return Err(io::ErrorKind::TimedOut.into());
+            }
+            count if count < 0 => return Err(io::Error::last_os_error()),
+            _ => {}
         }
-        // SAFETY: the kernel writes a name of at most 16 bytes into the request.
-        let result = unsafe {
-            libc::ioctl(
+        // With MSG_TRUNC the result is the whole length, even if cut short.
+        // SAFETY: the pointer and length describe `buffer`.
+        let length = unsafe {
+            libc::recv(
                 self.socket.as_raw_fd(),
-                libc::SIOCGIWNAME as _,
-                &raw mut request,
+                self.buffer.as_mut_ptr().cast(),
+                self.buffer.len(),
+                libc::MSG_DONTWAIT | libc::MSG_TRUNC,
             )
         };
-        if result == 0 {
-            return Kind::Wifi;
+        if length < 0 {
+            return Err(io::Error::last_os_error());
         }
-        let refused = io::Error::last_os_error().raw_os_error() == Some(libc::EOPNOTSUPP);
-        if refused && !device.queueless {
+        Ok(length as usize)
+    }
+
+    /// Reads to the end of an answer, even after a fault in it.
+    fn collect(
+        &mut self,
+        wanted: u16,
+        end: Instant,
+        mut each: impl FnMut(&[u8]) -> io::Result<()>,
+    ) -> io::Result<()> {
+        let mut fault = Ok(());
+        while self.unfinished {
+            let length = self.receive(end)?;
+            let Some(part) = self.buffer.get(..length).filter(|part| !part.is_empty()) else {
+                fault = Err(netlink::invalid());
+                continue;
+            };
+            self.unfinished = !netlink::answer(part, self.sequence, wanted, &mut fault, &mut each);
+        }
+        fault
+    }
+
+    fn ask(
+        &mut self,
+        (question, wanted): (u16, u16),
+        family: i32,
+        end: Instant,
+        each: impl FnMut(&[u8]) -> io::Result<()>,
+    ) -> io::Result<()> {
+        // What an earlier reading left behind. Whether it was sound does not matter.
+        let cleared = self.collect(wanted, end, |_| Ok(()));
+        if self.unfinished {
+            return cleared;
+        }
+        self.send(question, family)?;
+        self.collect(wanted, end, each)
+    }
+
+    /// Asks a device something that takes a name and fills in an answer.
+    fn asks(&self, name: &str, question: libc::c_ulong, answer: &mut LinkSettings) -> bool {
+        // SAFETY: an all-zero request is valid.
+        let mut request: libc::ifreq = unsafe { std::mem::zeroed() };
+        if name.len() >= request.ifr_name.len() {
+            return false;
+        }
+        for (to, from) in request.ifr_name.iter_mut().zip(name.bytes()) {
+            *to = from as libc::c_char;
+        }
+        request.ifr_ifru.ifru_data = answer.as_mut_ptr().cast();
+        // SAFETY: the wireless question writes at most 16 bytes into the request. The
+        // other writes one `ethtool_link_settings` to `answer`, whose count of zero
+        // words asks for nothing after it.
+        unsafe { libc::ioctl(self.socket.as_raw_fd(), question as _, &raw mut request) == 0 }
+    }
+
+    /// Tells Wi-Fi from wire. The kernel refuses the older wireless question for
+    /// Wi-Fi 7 as it does for a wired device, but only a wired one has link settings.
+    fn medium(&self, name: &str) -> Kind {
+        let mut settings = LinkSettings::default();
+        settings[0] = GET_LINK_SETTINGS;
+        if self.asks(name, libc::SIOCGIWNAME, &mut settings) {
+            Kind::Wifi
+        } else if self.asks(name, libc::SIOCETHTOOL, &mut settings) {
             Kind::Wired
         } else {
             Kind::Other
@@ -164,20 +209,22 @@ impl Source {
     }
 
     pub fn read(&mut self) -> io::Result<Host> {
+        let end = Instant::now() + PATIENCE;
         let mut found = Vec::new();
-        self.ask(
-            netlink::GET_LINK,
-            netlink::NEW_LINK,
-            libc::AF_UNSPEC,
-            |body| {
-                found.push(netlink::device(body)?);
-                Ok(())
-            },
-        )?;
-        let mut host = Host::default();
+        let links = (netlink::GET_LINK, netlink::NEW_LINK);
+        self.ask(links, libc::AF_UNSPEC, end, |body| {
+            found.push(netlink::device(body)?);
+            Ok(())
+        })?;
+        let mut host = Host {
+            links: Vec::new(),
+            at: Instant::now(),
+            routes: Vec::new(),
+        };
         for family in [libc::AF_INET, libc::AF_INET6] {
             let mut routes = Vec::new();
-            self.ask(netlink::GET_ROUTE, netlink::NEW_ROUTE, family, |body| {
+            let question = (netlink::GET_ROUTE, netlink::NEW_ROUTE);
+            self.ask(question, family, end, |body| {
                 routes.extend(netlink::default_route(body)?);
                 Ok(())
             })?;
@@ -186,11 +233,11 @@ impl Source {
             host.routes
                 .extend(routes.map(|&(_, link)| Route { link, main: true }));
         }
-        for mut device in found {
-            if device.link.kind == Kind::Wired {
-                device.link.kind = self.medium(&device);
+        for (mut link, name) in found {
+            if link.kind == Kind::Wired {
+                link.kind = self.medium(&name);
             }
-            host.links.push(device.link);
+            host.links.push(link);
         }
         Ok(host)
     }

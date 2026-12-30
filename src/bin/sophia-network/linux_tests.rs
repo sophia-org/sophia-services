@@ -15,7 +15,7 @@ fn network() -> Network {
 
 fn look(network: &mut Network) -> NetworkFacts {
     let host = network.host.read().unwrap();
-    network.facts(&host, Instant::now())
+    network.facts(&host)
 }
 
 fn ip(arguments: &str) -> bool {
@@ -84,6 +84,15 @@ fn a_private_network_can_be_lost_and_found() {
     let sent = look(&mut network).sent_bytes_per_second.unwrap();
     assert!((90_000..120_000).contains(&sent), "{sent}");
 
+    // One route with two gateways, the first of which loses its cable.
+    assert!(ip("link set d1 up"));
+    assert!(ip(
+        "route replace default metric 50 nexthop dev d1 nexthop dev d0"
+    ));
+    assert!(ip("link set d1 carrier off"));
+    assert_eq!(name(index(&mut network).unwrap()), Some("d0"));
+    assert!(ip("route del default metric 50"));
+
     assert!(ip("route del default dev d0"));
     let lost = look(&mut network);
     assert_eq!(
@@ -95,4 +104,19 @@ fn a_private_network_can_be_lost_and_found() {
     assert!(ip("-6 route add default via 2001:db8::1 dev d0"));
     let back = look(&mut network);
     assert_eq!((back.connection, back.sent_bytes_per_second), (Other, None));
+}
+
+#[test]
+fn an_answer_that_was_given_up_does_not_spoil_the_next() {
+    let mut network = network();
+    network
+        .host
+        .send(netlink::GET_LINK, libc::AF_UNSPEC)
+        .unwrap();
+    assert!(!network.host.read().unwrap().links.is_empty());
+    // No time at all is an error, and the reading after it still works.
+    let question = (netlink::GET_LINK, netlink::NEW_LINK);
+    let now = Instant::now();
+    assert!(network.host.ask(question, 0, now, |_| Ok(())).is_err());
+    assert!(!network.host.read().unwrap().links.is_empty());
 }

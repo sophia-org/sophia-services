@@ -97,9 +97,12 @@ start it yet**: no profile can name `network` until its part of the work is done
   counter goes down. macOS starts its counters again at 4 GB, so one second is then
   left out.
 - On Linux it uses only the socket named in `SOPHIA_SERVICE_HOST_FD`, and will not
-  start without it. It says
-  "wired" only when two signs agree. **Wi-Fi 7 cards show as connected, without a
-  kind**, because the kernel does not answer the older wireless query for them.
+  start without it. **Wi-Fi 7
+  cards show as connected, without a kind**, because the kernel does not answer the
+  older wireless query for them.
+- A connection over a bridge, a bond or a modem shows as connected, without a kind.
+- If macOS has both a wired and a Wi-Fi route behind a VPN, it does not say which one
+  the VPN uses. The figures are then those of the VPN itself.
 - It sends nothing, and never publishes or logs an address, a route or the name of
   an interface or network.
 
@@ -222,9 +225,12 @@ None of these used Sophia's own launcher.
 | Host | Setting | Result |
 | --- | --- | --- |
 | Mac mini, macOS 27.3.1, on Wi-Fi | `sandbox-exec` with only the three permitted groups of names | A 20 MB download agreed with the host's own counters |
-| FreeBSD 15.2 guest, wired | Ordinary user | A 10 MB download agreed to the byte. Losing the route showed no connection, and its return no false peak. IPv6 alone and a tunnel read correctly |
+| FreeBSD 15.2 guest, wired | Ordinary user | A 10 MB download agreed to the byte. Losing the route showed no connection, and its return no false peak. IPv6 alone read correctly. A tunnel, a tap device, WireGuard and a bonded link showed as connected, without a kind |
+| Void Linux, wired | A sandbox with no network of its own and only the inherited socket | A 10 MB download agreed with the host's own counters |
+| Void Linux, private network | Made-up interfaces | Losing and regaining the connection, IPv6 alone, a tunnel, and a route with two gateways read correctly |
 
-Not tested: Wi-Fi on FreeBSD, and losing the connection on macOS.
+Not tested: Wi-Fi as the main connection on Linux or FreeBSD, a real VPN, a mobile
+modem, and losing the connection on macOS.
 
 ## Licence
 

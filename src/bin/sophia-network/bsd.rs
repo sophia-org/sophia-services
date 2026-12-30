@@ -5,6 +5,7 @@ use std::{
     io,
     os::fd::{AsRawFd, FromRawFd, OwnedFd},
     ptr,
+    time::Instant,
 };
 
 /// The header of one route, and the padding between the addresses after it.
@@ -20,6 +21,14 @@ const MAIN: (c_int, c_int) = (libc::RTF_IFSCOPE, 0);
 const MAIN: (c_int, c_int) = (libc::RTF_UP, libc::RTF_UP);
 
 const ETHERNET: u8 = 6;
+/// Interfaces with one far end that are not tunnels over another: modems. FreeBSD
+/// gives its VPN devices the first of these types, so there it means nothing.
+#[cfg(target_os = "macos")]
+const MODEMS: [u8; 2] = [0x17, 0xff];
+#[cfg(target_os = "freebsd")]
+const MODEMS: [u8; 0] = [];
+/// FreeBSD does not mark WireGuard as having one far end.
+const WIREGUARD: u8 = 0xf8;
 const UP_AND_RUNNING: c_int = libc::IFF_UP | libc::IFF_RUNNING;
 
 /// `ifmediareq`
@@ -82,7 +91,11 @@ fn table(family: c_int, kind: c_int) -> io::Result<Vec<u8>> {
         Ok(())
     };
     let mut size = 0;
-    call(ptr::null_mut(), &mut size)?;
+    match call(ptr::null_mut(), &mut size) {
+        // A host without IPv6 has no routes for it.
+        Err(error) if error.raw_os_error() == Some(libc::EAFNOSUPPORT) => return Ok(Vec::new()),
+        result => result?,
+    }
     // It may grow before it is read.
     size = size * 2 + 4096;
     let mut bytes = vec![0; size];
@@ -180,6 +193,7 @@ impl Source {
             return (Kind::Other, true);
         }
         let kind = match media.current & 0xe0 {
+            0x20 if self.is_virtual(&media.name) => Kind::Other,
             0x20 => Kind::Wired,
             0x80 => Kind::Wifi,
             _ => Kind::Other,
@@ -188,10 +202,43 @@ impl Source {
         (kind, media.status & 3 != 1)
     }
 
+    /// Several virtual devices say that they are Ethernet, even if Wi-Fi is behind
+    /// them. FreeBSD puts each in a group beside the one that holds everything.
+    #[cfg(target_os = "freebsd")]
+    fn is_virtual(&self, name: &[u8; 16]) -> bool {
+        /// `ifgroupreq`
+        #[repr(C)]
+        struct Groups {
+            name: [u8; 16],
+            length: u32,
+            list: *mut u8,
+            rest: usize,
+        }
+        const GET_GROUPS: c_ulong =
+            0xc000_0000 | ((size_of::<Groups>() as c_ulong) << 16) | ((b'i' as c_ulong) << 8) | 136;
+        const _: () = assert!(size_of::<Groups>() == 40);
+        let mut groups = Groups {
+            name: *name,
+            length: 0,
+            list: ptr::null_mut(),
+            rest: 0,
+        };
+        // SAFETY: with a length of zero the kernel writes only the length it needs.
+        let result = unsafe { libc::ioctl(self.socket.as_raw_fd(), GET_GROUPS, &raw mut groups) };
+        // Each group takes 16 bytes.
+        result < 0 || groups.length > 16
+    }
+
+    #[cfg(target_os = "macos")]
+    fn is_virtual(&self, _: &[u8; 16]) -> bool {
+        false
+    }
+
     fn link(&self, index: u32, name: &[u8], flags: c_int, medium: u8, bytes: (u64, u64)) -> Link {
-        let (kind, connected) = if flags & libc::IFF_POINTOPOINT != 0 {
+        let one_end = flags & libc::IFF_POINTOPOINT != 0;
+        let (kind, connected) = if medium == WIREGUARD || (one_end && !MODEMS.contains(&medium)) {
             (Kind::Tunnel, true)
-        } else if medium == ETHERNET {
+        } else if medium == ETHERNET && !one_end {
             self.medium(name)
         } else {
             (Kind::Other, true)
@@ -288,6 +335,7 @@ impl Source {
         }
         Ok(Host {
             links: self.links()?,
+            at: Instant::now(),
             routes,
         })
     }

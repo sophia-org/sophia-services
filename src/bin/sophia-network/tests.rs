@@ -13,6 +13,7 @@ fn link(index: u32, kind: Kind) -> Link {
 fn host(links: &[Link], routes: &[(u32, bool)]) -> Host {
     Host {
         links: links.to_vec(),
+        at: Instant::now(),
         routes: routes
             .iter()
             .map(|&(link, main)| Route { link, main })
@@ -33,6 +34,19 @@ fn the_main_connection_is_the_first_running_route_but_not_the_tunnel_over_it() {
     // The route behind a VPN may be one that only the VPN itself uses.
     assert_eq!(index(host(&all, &[(3, true), (1, false)])), Some(1));
     assert_eq!(index(host(&all, &[(3, true)])), Some(3));
+    // Nothing says which of two is behind it, so the tunnel stands for itself.
+    assert_eq!(
+        index(host(&all, &[(3, true), (1, false), (2, false)])),
+        Some(3)
+    );
+    assert_eq!(
+        index(host(&all, &[(3, true), (1, false), (1, false)])),
+        Some(1)
+    );
+    assert_eq!(
+        index(host(&all, &[(3, true), (2, true), (1, true)])),
+        Some(2)
+    );
     // macOS lists tunnels that no ordinary program would use.
     assert_eq!(index(host(&all, &[(3, false)])), None);
     assert_eq!(index(host(&all, &[])), None);
@@ -66,7 +80,10 @@ impl Trial {
             received,
             ..link(index, Kind::Wired)
         };
-        let facts = self.0.facts(&host(&[link], &[(index, true)]), self.1);
+        let facts = self.0.facts(&Host {
+            at: self.1,
+            ..host(&[link], &[(index, true)])
+        });
         (facts.connection, facts.received_bytes_per_second)
     }
 }
@@ -82,7 +99,7 @@ fn a_speed_needs_two_readings_of_the_same_connection() {
     assert_eq!(trial.after(300, 1), (Wired, Some(200)));
     assert_eq!(trial.after(9_000_000, 2), (Wired, None));
     // Losing the connection and getting it back gives no false peak.
-    let facts = trial.0.facts(&Host::default(), trial.1);
+    let facts = trial.0.facts(&host(&[], &[]));
     assert_eq!(facts.connection, Disconnected);
     assert_eq!(facts.received_bytes_per_second, None);
     assert_eq!(trial.after(9_900_000, 2), (Wired, None));
@@ -119,7 +136,7 @@ fn show_this_host() {
     for _ in 0..5 {
         let host = network.host.read().unwrap();
         let total = host.connection().map(|link| (link.received, link.sent));
-        let facts = network.facts(&host, Instant::now());
+        let facts = network.facts(&host);
         println!("{facts:?} total={total:?}");
         std::thread::sleep(Duration::from_secs(1));
     }
@@ -152,7 +169,6 @@ mod answers {
         out[4] = 5;
         out[8..12].copy_from_slice(&flags.to_ne_bytes());
         out.extend(attribute(3, b"eth0\0"));
-        out.extend(attribute(6, b"noqueue\0"));
         let mut counters = [0; 64];
         counters[16] = 10;
         counters[24] = 20;
@@ -172,10 +188,8 @@ mod answers {
     #[test]
     fn an_interface_has_its_kind_state_and_counters() {
         let kind = |hardware, flags, kind| {
-            let device = device(&interface(hardware, flags, kind)).unwrap();
-            assert!(device.queueless);
-            let link = device.link;
-            assert_eq!((device.name.as_str(), link.index), ("eth0", 5));
+            let (link, name) = device(&interface(hardware, flags, kind)).unwrap();
+            assert_eq!((name.as_str(), link.index), ("eth0", 5));
             assert_eq!((link.received, link.sent), (10, 20));
             (link.kind, link.running)
         };
@@ -185,6 +199,9 @@ mod answers {
         assert_eq!(kind(1, 0x41, Some("tun")), (Kind::Tunnel, true));
         assert_eq!(kind(0xfffe, 0x51, Some("wireguard")), (Kind::Tunnel, true));
         assert_eq!(kind(772, 0x49, None), (Kind::Other, true));
+        // Modems have one far end too, but carry their own traffic.
+        assert_eq!(kind(512, 0x51, Some("ppp")), (Kind::Other, true));
+        assert_eq!(kind(0xfffe, 0x51, None), (Kind::Other, true));
     }
 
     #[test]
@@ -195,16 +212,19 @@ mod answers {
         ]
         .concat();
         let found = |body: Vec<u8>| default_route(&body).unwrap();
-        assert_eq!(found(route(0, 254, 1, &over)), Some((100, 5)));
-        assert_eq!(found(route(1, 254, 1, &over)), None);
-        assert_eq!(found(route(0, 255, 1, &over)), None);
-        assert_eq!(found(route(0, 254, 7, &over)), None);
+        assert_eq!(found(route(0, 254, 1, &over)), [(100, 5)]);
+        assert_eq!(found(route(1, 254, 1, &over)), []);
+        assert_eq!(found(route(0, 255, 1, &over)), []);
+        assert_eq!(found(route(0, 254, 7, &over)), []);
         let table = [over.clone(), attribute(15, &1000u32.to_ne_bytes())].concat();
-        assert_eq!(found(route(0, 254, 1, &table)), None);
-        let mut hop = vec![8, 0, 0, 0];
-        hop.extend(6u32.to_ne_bytes());
-        assert_eq!(found(route(0, 254, 1, &attribute(9, &hop))), Some((0, 6)));
-        assert_eq!(found(route(0, 254, 1, &[])), None);
+        assert_eq!(found(route(0, 254, 1, &table)), []);
+        let hop = |link: u8| [8, 0, 0, 0, link, 0, 0, 0];
+        let hops = attribute(9, &[hop(6), hop(7)].concat());
+        assert_eq!(found(route(0, 254, 1, &hops)), [(0, 6), (0, 7)]);
+        // Only a gateway object. Saying "no route" would be wrong.
+        let object = attribute(30, &1u32.to_ne_bytes());
+        assert!(default_route(&route(0, 254, 1, &object)).is_err());
+        assert_eq!(found(route(8, 254, 1, &object)), []);
     }
 
     #[test]
@@ -214,25 +234,30 @@ mod answers {
         let whole = [one.clone(), message(3, 4, &[0; 4])].concat();
         let read = |bytes: &[u8]| {
             let mut count = 0;
-            let done = answer(bytes, 4, NEW_LINK, |body| {
+            let mut fault = Ok(());
+            let done = answer(bytes, 4, NEW_LINK, &mut fault, |body| {
                 device(body)?;
                 count += 1;
                 Ok(())
             });
-            done.map(|done| (done, count))
+            (done, count, fault.is_ok())
         };
-        assert_eq!(read(&whole).unwrap(), (true, 1));
-        assert_eq!(read(&one).unwrap(), (false, 1));
+        assert_eq!(read(&whole), (true, 1, true));
+        assert_eq!(read(&one), (false, 1, true));
         // What an abandoned question left behind is skipped.
         let late = [message(NEW_LINK, 3, &body), message(3, 3, &[0; 4])].concat();
-        assert_eq!(read(&[late, whole.clone()].concat()).unwrap(), (true, 1));
+        assert_eq!(read(&[late, whole.clone()].concat()), (true, 1, true));
         for end in 1..whole.len() {
-            assert_eq!(read(&whole[..end]).is_ok(), end == one.len(), "{end}");
+            assert_eq!(read(&whole[..end]).2, end == one.len(), "{end}");
         }
-        assert!(read(&message(2, 4, &[0; 20])).is_err());
-        let mut disturbed = one;
+        assert_eq!(read(&message(2, 4, &[0; 20])), (true, 0, false));
+        // An error that cut the answer short arrives with its end.
+        let cut = message(3, 4, &(-90i32).to_ne_bytes());
+        assert_eq!(read(&[one.clone(), cut].concat()), (true, 1, false));
+        // After a fault the rest is still read, to its end.
+        let mut disturbed = whole;
         disturbed[6] |= 0x10;
-        assert!(read(&disturbed).is_err());
+        assert_eq!(read(&disturbed), (true, 1, false));
         // An attribute that claims to be longer than its message, or empty.
         for length in [0, 3, 0xffff_u16] {
             let mut wrong = body.clone();

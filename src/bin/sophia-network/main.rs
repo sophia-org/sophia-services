@@ -22,7 +22,7 @@ mod netlink;
 enum Kind {
     Wired,
     Wifi,
-    /// Carries its traffic over another interface.
+    /// Surely carries its traffic over another interface.
     Tunnel,
     Other,
 }
@@ -40,14 +40,16 @@ struct Link {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct Route {
     link: u32,
-    /// False for one that only programs asking for its interface use.
+    /// False for one that only programs asking for its interface use. The host
+    /// does not say which of several such routes it prefers.
     main: bool,
 }
 
-/// Routes in order of preference, those of IPv4 first.
-#[derive(Default)]
+/// Main routes are in order of preference, those of IPv4 first.
 struct Host {
     links: Vec<Link>,
+    /// When the counters in `links` were read.
+    at: Instant,
     routes: Vec<Route>,
 }
 
@@ -61,9 +63,17 @@ impl Host {
         if main.kind != Kind::Tunnel {
             return Some(*main);
         }
-        let mut behind = self.routes.iter().filter_map(over);
-        let physical = behind.find(|link| matches!(link.kind, Kind::Wired | Kind::Wifi));
-        Some(*physical.unwrap_or(main))
+        let physical = |main| {
+            let routes = self.routes.iter().filter(move |r| r.main == main);
+            let links = routes.filter_map(over);
+            links.filter(|link| matches!(link.kind, Kind::Wired | Kind::Wifi))
+        };
+        let behind = physical(true).next().or_else(|| {
+            // The tunnel's own figures are true. A guess between two may not be.
+            let only = physical(false).next()?;
+            physical(false).all(|link| link == only).then_some(only)
+        });
+        Some(*behind.unwrap_or(main))
     }
 }
 
@@ -88,15 +98,15 @@ impl Network {
         }
     }
 
-    fn facts(&mut self, host: &Host, at: Instant) -> NetworkFacts {
+    fn facts(&mut self, host: &Host) -> NetworkFacts {
         let link = host.connection();
         let previous = self.previous.take();
-        self.previous = link.map(|link| (link, at));
+        self.previous = link.map(|link| (link, host.at));
         let same = previous
             .zip(link)
             .filter(|((old, _), new)| (old.index, old.kind) == (new.index, new.kind));
         let speeds = same.map(|((old, then), new)| {
-            let time = at.saturating_duration_since(then);
+            let time = host.at.saturating_duration_since(then);
             (
                 speed(old.received, new.received, time),
                 speed(old.sent, new.sent, time),
@@ -132,7 +142,7 @@ impl Provider for Network {
             return Ok(());
         };
         let state = match self.host.read() {
-            Ok(host) => State::Available(self.facts(&host, Instant::now())),
+            Ok(host) => State::Available(self.facts(&host)),
             // Not being able to look is not the same as not being connected.
             Err(_) => {
                 self.previous = None;
