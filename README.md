@@ -26,15 +26,16 @@ If only CPU ticks are available, it waits for a second reading first.
 ## Build
 
 Use Rust 1.96 or later. The SDK dependency is pinned to
-`218e952c6708e990a6296e2d6f9176a39641466c`. Until the commit is published,
-seed Cargo from a local checkout containing that commit. The helper changes
-Git settings only for that fetch.
+`218e952c6708e990a6296e2d6f9176a39641466c`.
 
 ```sh
-checks/fetch-local-sdk ../sophia-sdk-rs-services
-cargo test --locked --offline
-cargo build --locked --offline
+cargo test --locked
+cargo build --locked
 ```
+
+To test an SDK commit that is not on GitHub yet, change the pin and run
+`checks/fetch-local-sdk` with the path of a checkout that holds it. The helper
+changes Git settings only for that fetch.
 
 Starting the binary from a regular terminal fails by design. Session passes
 the launch channel and exactly one service endpoint. On Linux this is a
@@ -92,3 +93,7 @@ record caused a warning on that kernel. It expected at most 62 words and
 the SDK asked for 104. The provider now asks for the revision zero prefix
 defined in `mach/host_info.h`. Both page counts fit in that prefix. The
 warning disappeared on rerun, and the Mac check passed again.
+
+## Licence
+
+[BSD-3-Clause](LICENSE).

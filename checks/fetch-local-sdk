@@ -1,5 +1,5 @@
 #!/bin/sh
-# Seed Cargo's cache from a local Git checkout until the pinned SDK is public.
+# Seed Cargo's cache from a local Git checkout that holds an unpublished SDK pin.
 set -eu
 repo=$(git -C "${1:?give the path to the Rust SDK checkout}" rev-parse --show-toplevel)
 rev=218e952c6708e990a6296e2d6f9176a39641466c
