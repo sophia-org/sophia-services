@@ -10,6 +10,9 @@ use sophia_service_client::{
 use sophia_system::provider::{self, Provider};
 use std::os::fd::BorrowedFd;
 
+#[cfg(target_os = "linux")]
+#[path = "linux.rs"]
+mod host;
 #[cfg(target_os = "macos")]
 #[path = "macos.rs"]
 mod host;
@@ -189,7 +192,9 @@ impl Provider for Volume {
 
     fn next_sample(&self, now: u64) -> u64 {
         let refresh = self.last.as_ref().map_or(now, |(_, sent)| *sent) + REFRESH_MS;
-        host::COMPARE_MS.map_or(refresh, |every| refresh.min(now + every))
+        self.host
+            .compare_ms()
+            .map_or(refresh, |every| refresh.min(now + every))
     }
 
     fn changes(&self) -> Option<BorrowedFd<'_>> {

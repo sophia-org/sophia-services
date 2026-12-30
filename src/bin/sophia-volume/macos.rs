@@ -12,9 +12,6 @@ use std::{
     ptr,
 };
 
-/// Core Audio announces changes.
-pub const COMPARE_MS: Option<u64> = None;
-
 pub enum Absent {
     /// The sound service or its devices are away, and may come back.
     Waiting,
@@ -352,6 +349,11 @@ impl Host {
             output: side(&all, Direction::Output),
             input: side(&all, Direction::Input),
         })
+    }
+
+    /// Core Audio announces every change.
+    pub fn compare_ms(&self) -> Option<u64> {
+        None
     }
 
     pub fn changes(&self) -> Option<BorrowedFd<'_>> {

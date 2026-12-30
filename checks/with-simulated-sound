@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Runs a command against a private PipeWire with simulated devices (Linux only).
+# It opens no sound hardware and does not reach the user's own sound server.
+set -euo pipefail
+[[ $# -gt 0 ]] || { echo "usage: $0 COMMAND [ARGUMENT...]" >&2; exit 2; }
+if [[ -z "${SIMULATED_SOUND_DIR:-}" ]]; then
+    SIMULATED_SOUND_DIR="$(mktemp -d)"
+    trap 'rm -rf "$SIMULATED_SOUND_DIR"' EXIT
+    export SIMULATED_SOUND_DIR
+    status=0
+    dbus-run-session -- "$0" "$@" || status=$?
+    exit "$status"
+fi
+D="$SIMULATED_SOUND_DIR"
+mkdir -m 700 "$D/run" "$D/config" "$D/state"
+# Without the distribution's or the user's additions, which may open hardware.
+mkdir "$D/pipewire"
+cp /usr/share/pipewire/*.conf "$D/pipewire/"
+export XDG_RUNTIME_DIR="$D/run" XDG_CONFIG_HOME="$D/config" XDG_STATE_HOME="$D/state"
+export PIPEWIRE_CONFIG_DIR="$D/pipewire" PIPEWIRE_RUNTIME_DIR="$D/run"
+export PULSE_SERVER="unix:$D/run/pulse/native"
+unset PULSE_RUNTIME_PATH PIPEWIRE_REMOTE
+started=()
+trap 'kill "${started[@]}" 2>/dev/null || true; wait 2>/dev/null || true' EXIT
+until_ready() {
+    for _ in {1..100}; do
+        "$@" >/dev/null 2>&1 && return
+        sleep 0.05
+    done
+    echo "timed out: $*" >&2
+    cat "$D"/*.log >&2
+    exit 1
+}
+pipewire >"$D/pipewire.log" 2>&1 & started+=($!)
+until_ready test -S "$D/run/pipewire-0"
+wireplumber -p policy >"$D/wireplumber.log" 2>&1 & started+=($!)
+pipewire -c pipewire-pulse.conf >"$D/pulse.log" 2>&1 & started+=($!)
+until_ready pactl info
+for name in Speakers Headphones; do
+    pactl load-module module-null-sink "sink_name=$name" "sink_properties=device.description=$name" >/dev/null
+done
+pactl load-module module-null-sink sink_name=Microphone media.class=Audio/Source/Virtual \
+    sink_properties=device.description=Microphone >/dev/null
+until_ready pactl get-source-volume Microphone
+until_ready pactl set-default-sink Speakers
+SIMULATED_SOUND=1 "$@"
