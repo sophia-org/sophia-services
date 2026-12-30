@@ -82,13 +82,40 @@ cargo test --bin sophia-volume the_host_accepts_its_own_values -- --ignored
 checks/with-simulated-sound cargo test --bin sophia-volume -- --ignored
 ```
 
-On FreeBSD, build with `--bin sophia-volume`, because the other providers do not
-support it. Set `SIMULATED_SOUND` only in a guest with two emulated sound cards.
+On FreeBSD, build with `--bin sophia-volume` or `--bin sophia-network`, because the
+other providers do not support it. Set `SIMULATED_SOUND` only in a guest with two emulated sound cards.
+
+## Network
+
+`sophia-network` reports whether the computer is connected, by wire or Wi-Fi, and
+how fast data moves. It needs revision 4 of the services contract. **Sophia cannot
+start it yet**: no profile can name `network` until its part of the work is done.
+
+- It reads the interface that carries the preferred default route. Behind a VPN it
+  reads the wired or Wi-Fi interface that the VPN uses, if one has a default route.
+- It has no speed on the first reading, after a change of connection or after a
+  counter goes down. macOS starts its counters again at 4 GB, so one second is then
+  left out.
+- On Linux it uses only the socket named in `SOPHIA_SERVICE_HOST_FD`, and will not
+  start without it. It says
+  "wired" only when two signs agree. **Wi-Fi 7 cards show as connected, without a
+  kind**, because the kernel does not answer the older wireless query for them.
+- It sends nothing, and never publishes or logs an address, a route or the name of
+  an interface or network.
+
+Two checks do not need Sophia. The first prints what it finds on this computer, on
+macOS and FreeBSD. The second needs Linux, and uses a private network, so your own
+connection is not touched.
+
+```sh
+cargo test --bin sophia-network show_this_host -- --ignored --nocapture
+unshare -rn cargo test --offline --bin sophia-network private_network -- --ignored
+```
 
 ## Build
 
 Use Rust 1.96 or later. The SDK dependency is pinned to
-`7cf9e10c0619688570d3365f5faabd3dadb4cc37`.
+`0993ca2ed2b45d734fe958a9c2bbc5a703887fa9`.
 
 ```sh
 cargo test --locked

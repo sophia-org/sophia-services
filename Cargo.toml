@@ -5,13 +5,13 @@ edition = "2024"
 rust-version = "1.96"
 license = "BSD-3-Clause"
 publish = false
-description = "Demand-driven system, battery and volume providers for Sophia"
+description = "Demand-driven system, battery, volume and network providers for Sophia"
 
 [dependencies]
 libc = "0.2"
 rustix = { version = "1.1", features = ["event"] }
-sophia-launch-client = { git = "https://github.com/sophia-org/sophia-desktop-sdk-rs", rev = "7cf9e10c0619688570d3365f5faabd3dadb4cc37" }
-sophia-service-client = { git = "https://github.com/sophia-org/sophia-desktop-sdk-rs", rev = "7cf9e10c0619688570d3365f5faabd3dadb4cc37" }
+sophia-launch-client = { git = "https://github.com/sophia-org/sophia-desktop-sdk-rs", rev = "0993ca2ed2b45d734fe958a9c2bbc5a703887fa9" }
+sophia-service-client = { git = "https://github.com/sophia-org/sophia-desktop-sdk-rs", rev = "0993ca2ed2b45d734fe958a9c2bbc5a703887fa9" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 pulseaudio = "0.3.2"
