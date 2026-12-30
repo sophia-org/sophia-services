@@ -1,11 +1,11 @@
 # Sophia services
 
 `sophia-system` supplies CPU use, online logical processor count, memory and
-swap to Sophia. Session starts it as a confined provider and owns its launch,
-access and retry policy. It needs the public Rust SDK. It has no dependency on
-Sophia's server crates or desktop devices.
+swap to Sophia. `sophia-battery` reports charge, flow, external power and
+the host's time estimate. Session launches them separately and grants each
+only its own service. Both use the public Rust SDK and run headless.
 
-The provider waits for active demand. Its first sample omits CPU use because
+The system provider waits for active demand. Its first sample omits CPU use because
 there is no earlier reading to compare. Each change of demand discards that
 baseline, including lock and unlock. An inactive connection waits on the
 service stream. The provider takes no samples until demand returns.
@@ -23,10 +23,36 @@ A missing fact and a measured zero are distinct. If a sample has no facts
 while the host is temporarily unavailable, the provider sends `Waiting`.
 If only CPU ticks are available, it waits for a second reading first.
 
+## Battery
+
+Use `sophia-battery` for a revision 2 battery provider. The program takes
+no arguments. It samples only while demand is active. It checks once per
+second, reports changes at the next permitted opportunity and refreshes
+an unchanged reading after eight seconds. Losing demand discards the
+previous reading. Session withdraws the facts on lock and when the last
+reader leaves.
+
+On Linux the provider reads only the files Session selected under
+`/sys/class/power_supply`. It combines host batteries by energy, converting
+charge to energy with the reported voltage where necessary. A single pack
+can also supply a charge ratio or percentage. When packs cannot be
+weighted, their combined charge is absent. A device battery never counts.
+A time estimate comes only from a host time file for the current direction.
+
+On macOS the provider uses IOKit power-source dictionaries. It checks
+access to `com.apple.PowerManagement.control` before interpreting an empty
+list. That one lookup also reaches other power management operations and
+belongs only to the battery launch. The provider uses the time-to-empty
+or time-to-full key of the same internal battery and converts minutes to
+seconds. It leaves missing, negative and zero estimates absent.
+
+A confirmed empty list means `Unsupported`. A read failure means `Waiting`,
+which allows recovery within the connection.
+
 ## Build
 
 Use Rust 1.96 or later. The SDK dependency is pinned to
-`218e952c6708e990a6296e2d6f9176a39641466c`.
+`7c9ef006148252ce7d227120bf42369c1c7efd0e`.
 
 ```sh
 cargo test --locked
@@ -43,7 +69,8 @@ named Unix socket. On Darwin this is an inherited Unix stream.
 
 ## Check the sandbox
 
-Use a disposable Sophia worktree at `1d5b9612d` or a compatible revision.
+Use a disposable Sophia worktree with the Linux battery grants
+(`009e4b5f8`) or Darwin provider selection (`b154f3582`), as appropriate.
 The check requires `cargo-slot` and the platform's Sophia build dependencies.
 On macOS the linker may also need the Homebrew libxkbcommon library path.
 
@@ -51,13 +78,16 @@ On macOS the linker may also need the Homebrew libxkbcommon library path.
 checks/sandbox /path/to/disposable/sophia
 ```
 
-The script builds the provider separately, temporarily installs one test
+The script builds the two providers, temporarily installs one test
 file in the disposable Sophia checkout and removes it on exit. The test uses
 Sophia's launch coordinator, Factotum, service export and process supervisor.
-It launches the actual binary under Bubblewrap on Linux or Procage on macOS.
+It launches each binary under Bubblewrap on Linux or Procage on macOS.
 It supplies the reader count and lock transitions, checks live measurements
 before and after lock and withdraws the final reader. This is a headless
-test. No bar or physical login is involved.
+test. No bar or physical login is involved. Set `BATTERY_EXPECT=available`
+on a laptop or `BATTERY_EXPECT=unsupported` on a host without a battery to
+require that outcome. Run once with the charger connected and once without.
+The Linux check uses Session's own power file selection code.
 
 ## Full ARM64 PureDarwin guest
 
@@ -69,6 +99,9 @@ full ARM64 bundle.
 ```sh
 checks/puredarwin ../sophia ../PureDarwin ../procage "$KC" "$BUNDLE"
 ```
+
+This checks only `sophia-system`. The development guest launcher has a
+fixed profile and refuses the additional battery grant.
 
 This builds the owner from a temporary archive of Sophia's HEAD. It boots
 the development guest with a separate SDK-built provider. The check expects
@@ -93,6 +126,24 @@ record caused a warning on that kernel. It expected at most 62 words and
 the SDK asked for 104. The provider now asks for the revision zero prefix
 defined in `mach/host_info.h`. Both page counts fit in that prefix. The
 warning disappeared on rerun, and the Mac check passed again.
+
+## Battery checks on December 30, 2026
+
+These were supervised headless runs with the Rust SDK above. The x13
+used Bubblewrap with the Session grant from `009e4b5f8`. The M1 Air used
+Procage 0.17.1 with the battery-only Mach rule. Each run included a fresh
+reading after unlock and withdrawal at the last reader.
+
+| Host | Charger | Charge | Flow | Host estimate |
+| --- | --- | ---: | --- | --- |
+| x13 | Connected | 99.1% | Holding | Absent |
+| x13 | Disconnected | 99.0% | Discharging | Absent |
+| M1 Air | Connected | 62% | Charging | 5,400 seconds to full |
+| M1 Air | Disconnected | 65% | Discharging | Absent |
+
+Crunch and the Mac mini both reported `Unsupported`. A separate macOS
+test denied the Mach lookup and observed a read failure. The existing
+system provider passed again in the full ARM64 development guest.
 
 ## Licence
 

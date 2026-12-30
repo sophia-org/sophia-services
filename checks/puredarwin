@@ -7,7 +7,7 @@ trap 'rm -rf "$tmp"' EXIT
 export MACOSX_DEPLOYMENT_TARGET=15.0
 export PROVIDER_OUT="$tmp"
 cargo-slot sophia-services bash -ec '
-    cargo build --locked --offline
+    cargo build --locked --offline --bin sophia-system
     cp "$CARGO_TARGET_DIR/debug/sophia-system" "$PROVIDER_OUT/system"
     strip -x "$PROVIDER_OUT/system"
 '

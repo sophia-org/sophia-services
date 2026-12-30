@@ -4,6 +4,8 @@ use sophia_service_client::{
     protocol::{State, SystemFacts, Usage},
 };
 
+pub mod provider;
+
 #[cfg(target_os = "linux")]
 #[path = "linux.rs"]
 mod host;
@@ -57,5 +59,25 @@ impl Sampler {
             State::Waiting
         };
         Some((generation, state))
+    }
+}
+
+impl provider::Provider for Sampler {
+    const SERVICE: sophia_service_client::protocol::Service =
+        sophia_service_client::protocol::Service::System;
+
+    fn demand(&mut self, demand: Option<Demand>) {
+        self.demand(demand);
+    }
+
+    fn sample(
+        &mut self,
+        session: &mut sophia_service_client::Session,
+        now: u64,
+    ) -> Result<(), sophia_service_client::Error> {
+        if let Some((generation, state)) = self.sample() {
+            session.publish(generation, state, now)?;
+        }
+        Ok(())
     }
 }
