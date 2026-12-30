@@ -140,8 +140,8 @@ named Unix socket. On Darwin this is an inherited Unix stream.
 Use a disposable Sophia worktree with the Linux battery grants
 (`009e4b5f8`) or Darwin provider selection (`b154f3582`), as appropriate.
 Both now also need the `volume` service from task t110.
-On macOS it also needs the `network` grant, which waits for a Procage release that
-can filter sysctls by name. On Linux the script does not run `sophia-network` yet.
+It also needs the `network` grant, which is not public yet. On macOS that grant waits
+for a sandbox that can allow single sysctls, so the network checks fail there.
 The check requires `cargo-slot` and the platform's Sophia build dependencies.
 On macOS the linker may also need the Homebrew libxkbcommon library path.
 
@@ -224,7 +224,7 @@ system provider passed again in the full ARM64 development guest.
 
 ## Network checks on December 30, 2026
 
-Only the check marked with Procage used Sophia's own launcher.
+The rows that name Sophia's launcher or session ran unpublished Sophia changes.
 
 | Host | Setting | Result |
 | --- | --- | --- |
@@ -232,6 +232,8 @@ Only the check marked with Procage used Sophia's own launcher.
 | Mac mini, macOS 27.3.1, on Wi-Fi | Sophia's launcher and Procage 0.17.1 with one filter added | Live speeds before and after a lock, with no false peak. The other providers could not read the interfaces or routes |
 | FreeBSD 15.2 guest, wired | Ordinary user | A 10 MB download agreed to the byte. Losing the route showed no connection, and its return no false peak. IPv6 alone read correctly. A tunnel, a tap device, WireGuard and a bonded link showed as connected, without a kind |
 | Void Linux, wired | A sandbox with no network of its own and only the inherited socket | A 10 MB download agreed with the host's own counters |
+| Void Linux, wired | Sophia's launcher and Bubblewrap, with the one socket from Session | Live speeds before and after a lock, with no false peak |
+| QEMU guest, Linux | A full Sophia session with Lom's bar | The bar showed no connection, then a connection without speeds, then live speeds, then no connection again as a route came and went |
 | Void Linux, private network | Made-up interfaces | Losing and regaining the connection, IPv6 alone, a tunnel, and a route with two gateways read correctly |
 
 Not tested: Wi-Fi as the main connection on Linux or FreeBSD, a real VPN, a mobile

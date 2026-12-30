@@ -88,8 +88,7 @@ fn volume_inside_protection_domain() {
     exercise(provider("SOPHIA_VOLUME_PROVIDER"), ServiceId::Volume);
 }
 
-/// On Linux this waits until Session passes the provider its socket.
-#[cfg(all(test, target_os = "macos"))]
+#[cfg(test)]
 #[test]
 fn network_inside_protection_domain() {
     exercise(provider("NETWORK_PROVIDER"), ServiceId::Network);
@@ -480,9 +479,12 @@ fn exercise(program: PathBuf, service: ServiceId) {
         let mut supervisor = ProcessSupervisor::new(SupervisedProcessKind::ServiceProvider, spec);
         let id = launches.reserve(policy, Instant::now()).unwrap();
         agent.until(&mut launches, |c| c.phase(id) == Some(Phase::Ready));
-        supervisor
-            .start_with_launch_channel(launches.take_channel(id, Instant::now()).unwrap())
-            .unwrap();
+        let mut channel = launches.take_channel(id, Instant::now()).unwrap();
+        if service == ServiceId::Network {
+            let socket = sophia_runtime::HostNetwork::open().unwrap();
+            channel = socket.attach(channel).unwrap();
+        }
+        supervisor.start_with_launch_channel(channel).unwrap();
         let start = Instant::now();
         while !launches
             .activate(id, &mut supervisor, Instant::now())
