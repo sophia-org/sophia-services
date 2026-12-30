@@ -215,6 +215,17 @@ Crunch and the Mac mini both reported `Unsupported`. A separate macOS
 test denied the Mach lookup and observed a read failure. The existing
 system provider passed again in the full ARM64 development guest.
 
+## Network checks on December 30, 2026
+
+None of these used Sophia's own launcher.
+
+| Host | Setting | Result |
+| --- | --- | --- |
+| Mac mini, macOS 27.3.1, on Wi-Fi | `sandbox-exec` with only the three permitted groups of names | A 20 MB download agreed with the host's own counters |
+| FreeBSD 15.2 guest, wired | Ordinary user | A 10 MB download agreed to the byte. Losing the route showed no connection, and its return no false peak. IPv6 alone and a tunnel read correctly |
+
+Not tested: Wi-Fi on FreeBSD, and losing the connection on macOS.
+
 ## Licence
 
 [BSD-3-Clause](LICENSE).

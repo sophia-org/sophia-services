@@ -12,11 +12,12 @@ use std::{
 const ROUTE: (usize, usize) = (size_of::<libc::rt_msghdr>(), 4);
 #[cfg(target_os = "freebsd")]
 const ROUTE: (usize, usize) = (152, 8);
-/// Only programs that ask for the interface use such a route.
+/// The bit that marks a route as main or not, and its value on a main one. On
+/// macOS only programs that ask for the interface use a scoped route.
 #[cfg(target_os = "macos")]
-const SCOPED: c_int = libc::RTF_IFSCOPE;
+const MAIN: (c_int, c_int) = (libc::RTF_IFSCOPE, 0);
 #[cfg(target_os = "freebsd")]
-const SCOPED: c_int = 0;
+const MAIN: (c_int, c_int) = (libc::RTF_UP, libc::RTF_UP);
 
 const ETHERNET: u8 = 6;
 const UP_AND_RUNNING: c_int = libc::IFF_UP | libc::IFF_RUNNING;
@@ -132,7 +133,7 @@ fn default_routes(bytes: &[u8], family: c_int) -> io::Result<Vec<Route>> {
         {
             routes.push(Route {
                 link: u16::from_ne_bytes(number(message, 4)?).into(),
-                main: flags & SCOPED == 0,
+                main: flags & MAIN.0 == MAIN.1,
             });
         }
     }
