@@ -25,7 +25,7 @@ testfile=crates/sophia-launch-authentication/tests/host_system.rs
 (set -C; cat "$here/checks/host_system.rs" > "$testfile")
 trap 'rm -f "$testfile" "$tmp/sophia-system" "$tmp/sophia-battery" "$tmp/sophia-volume"; rmdir "$tmp"' EXIT
 cargo-slot sophia cargo test --offline --locked -p sophia-launch-authentication "$@" --test host_system -- --nocapture --test-threads=1
-# Sophia grants the volume provider its sound service on Linux only so far.
+# macOS checked volume above, on this Mac's own speakers.
 if [ "$(uname -s)" = Linux ]; then
     cargo-slot sophia "$here/checks/with-simulated-sound" cargo test --offline --locked \
         -p sophia-launch-authentication --test service_connection the_volume_provider -- --ignored --nocapture

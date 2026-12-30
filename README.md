@@ -128,8 +128,9 @@ The Linux check uses Session's own power file selection code.
 
 On Linux the script then runs Sophia's test of `sophia-volume` against simulated
 sound. A sandboxed reader sets the level, mutes and switches devices, and waits
-for each change to show. macOS has no such test yet, because Sophia does not
-grant the sound service there.
+for each change to show. On macOS the check
+uses the Mac's own speakers from the sandbox. It sets only the level and default
+device that they already have.
 
 ## Full ARM64 PureDarwin guest
 
