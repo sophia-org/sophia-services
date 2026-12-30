@@ -9,5 +9,5 @@ description = "A demand-driven system facts provider for Sophia"
 [dependencies]
 libc = "0.2"
 rustix = { version = "1.1", features = ["event"] }
-sophia-launch-client = { git = "https://github.com/sophia-org/sophia-desktop-sdk-rs", rev = "6a700d2cdc2611a73d24735bbcd2ed6fc861f589" }
-sophia-service-client = { git = "https://github.com/sophia-org/sophia-desktop-sdk-rs", rev = "6a700d2cdc2611a73d24735bbcd2ed6fc861f589" }
+sophia-launch-client = { git = "https://github.com/sophia-org/sophia-desktop-sdk-rs", rev = "218e952c6708e990a6296e2d6f9176a39641466c" }
+sophia-service-client = { git = "https://github.com/sophia-org/sophia-desktop-sdk-rs", rev = "218e952c6708e990a6296e2d6f9176a39641466c" }

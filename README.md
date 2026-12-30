@@ -26,7 +26,7 @@ If only CPU ticks are available, it waits for a second reading first.
 ## Build
 
 Use Rust 1.96 or later. The SDK dependency is pinned to
-`6a700d2cdc2611a73d24735bbcd2ed6fc861f589`. Until the commit is published,
+`218e952c6708e990a6296e2d6f9176a39641466c`. Until the commit is published,
 seed Cargo from a local checkout containing that commit. The helper changes
 Git settings only for that fetch.
 
@@ -42,7 +42,7 @@ named Unix socket. On Darwin this is an inherited Unix stream.
 
 ## Check the sandbox
 
-Use a disposable Sophia worktree at `320ad242e` or a compatible revision.
+Use a disposable Sophia worktree at `1d5b9612d` or a compatible revision.
 The check requires `cargo-slot` and the platform's Sophia build dependencies.
 On macOS the linker may also need the Homebrew libxkbcommon library path.
 
@@ -76,7 +76,9 @@ The stock image lacks the launch support used here.
 
 ## Results on December 29, 2026
 
-The sandbox checks passed with Sophia `320ad242e` and the SDK commit above.
+The original checks used Sophia `320ad242e` and Rust SDK `6a700d2cd`.
+All three sandbox checks passed again with Sophia `1d5b9612d` and Rust SDK
+`218e952c6`, including the first CPU reading after unlock.
 
 | Host | Policy | Online CPUs | Memory total in bytes | Swap |
 | --- | --- | ---: | ---: | --- |
