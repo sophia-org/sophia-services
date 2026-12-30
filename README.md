@@ -88,8 +88,9 @@ other providers do not support it. Set `SIMULATED_SOUND` only in a guest with tw
 ## Network
 
 `sophia-network` reports whether the computer is connected, by wire or Wi-Fi, and
-how fast data moves. It needs revision 4 of the services contract. **Sophia cannot
-start it yet**: no profile can name `network` until its part of the work is done.
+how fast data moves. It needs revision 4 of the services contract. **Only Linux can
+start it from a Sophia profile so far**, with Sophia `e11ff81ea` or later. macOS
+follows once Sophia has its own sandbox there. FreeBSD's launcher is separate work.
 
 - It reads the interface that carries the preferred default route. Behind a VPN it
   reads the wired or Wi-Fi interface that the VPN uses, if one has a default route.
@@ -140,8 +141,9 @@ named Unix socket. On Darwin this is an inherited Unix stream.
 Use a disposable Sophia worktree with the Linux battery grants
 (`009e4b5f8`) or Darwin provider selection (`b154f3582`), as appropriate.
 Both now also need the `volume` service from task t110.
-It also needs the `network` grant, which is not public yet. On macOS that grant waits
-for a sandbox that can allow single sysctls, so the network checks fail there.
+It also needs the `network` grant, which is in Sophia `e11ff81ea` and later. On macOS
+that grant waits for a sandbox that can allow single sysctls, so the network checks
+fail there.
 The check requires `cargo-slot` and the platform's Sophia build dependencies.
 On macOS the linker may also need the Homebrew libxkbcommon library path.
 
