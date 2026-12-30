@@ -101,6 +101,8 @@ start it yet**: no profile can name `network` until its part of the work is done
   cards show as connected, without a kind**, because the kernel does not answer the
   older wireless query for them.
 - A connection over a bridge, a bond or a modem shows as connected, without a kind.
+  So does one over a few USB Ethernet adapters on Linux, whose drivers also serve
+  modems and phones, and one over a FreeBSD card that you added to a group.
 - If macOS has both a wired and a Wi-Fi route behind a VPN, it does not say which one
   the VPN uses. The figures are then those of the VPN itself.
 - It sends nothing, and never publishes or logs an address, a route or the name of
@@ -138,6 +140,8 @@ named Unix socket. On Darwin this is an inherited Unix stream.
 Use a disposable Sophia worktree with the Linux battery grants
 (`009e4b5f8`) or Darwin provider selection (`b154f3582`), as appropriate.
 Both now also need the `volume` service from task t110.
+On macOS it also needs the `network` grant, which waits for a Procage release that
+can filter sysctls by name. On Linux the script does not run `sophia-network` yet.
 The check requires `cargo-slot` and the platform's Sophia build dependencies.
 On macOS the linker may also need the Homebrew libxkbcommon library path.
 
@@ -220,11 +224,12 @@ system provider passed again in the full ARM64 development guest.
 
 ## Network checks on December 30, 2026
 
-None of these used Sophia's own launcher.
+Only the check marked with Procage used Sophia's own launcher.
 
 | Host | Setting | Result |
 | --- | --- | --- |
 | Mac mini, macOS 27.3.1, on Wi-Fi | `sandbox-exec` with only the three permitted groups of names | A 20 MB download agreed with the host's own counters |
+| Mac mini, macOS 27.3.1, on Wi-Fi | Sophia's launcher and Procage 0.17.1 with one filter added | Live speeds before and after a lock, with no false peak. The other providers could not read the interfaces or routes |
 | FreeBSD 15.2 guest, wired | Ordinary user | A 10 MB download agreed to the byte. Losing the route showed no connection, and its return no false peak. IPv6 alone read correctly. A tunnel, a tap device, WireGuard and a bonded link showed as connected, without a kind |
 | Void Linux, wired | A sandbox with no network of its own and only the inherited socket | A 10 MB download agreed with the host's own counters |
 | Void Linux, private network | Made-up interfaces | Losing and regaining the connection, IPv6 alone, a tunnel, and a route with two gateways read correctly |

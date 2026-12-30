@@ -9,21 +9,25 @@ case $(uname -s) in
     *) echo "This check requires macOS or Linux" >&2; exit 1 ;;
 esac
 tmp=$(mktemp -d)
-trap 'rm -f "$tmp/sophia-system" "$tmp/sophia-battery" "$tmp/sophia-volume"; rmdir "$tmp"' EXIT
+trap 'rm -f "$tmp/sophia-system" "$tmp/sophia-battery" "$tmp/sophia-volume" "$tmp/sophia-network" "$tmp/route_probe"; rmdir "$tmp"' EXIT
 export BATTERY_PROVIDER="$tmp/sophia-battery"
 export SYSTEM_PROVIDER="$tmp/sophia-system"
 export SOPHIA_VOLUME_PROVIDER="$tmp/sophia-volume"
+export NETWORK_PROVIDER="$tmp/sophia-network"
+export ROUTE_PROBE="$tmp/route_probe"
 cargo-slot sophia-services sh -ec '
-    cargo build --offline --locked
+    cargo build --offline --locked --bins --example route_probe
     cp "$CARGO_TARGET_DIR/debug/sophia-battery" "$BATTERY_PROVIDER"
     cp "$CARGO_TARGET_DIR/debug/sophia-system" "$SYSTEM_PROVIDER"
     cp "$CARGO_TARGET_DIR/debug/sophia-volume" "$SOPHIA_VOLUME_PROVIDER"
+    cp "$CARGO_TARGET_DIR/debug/sophia-network" "$NETWORK_PROVIDER"
+    cp "$CARGO_TARGET_DIR/debug/examples/route_probe" "$ROUTE_PROBE"
 '
 cd "$sophia"
 testfile=crates/sophia-launch-authentication/tests/host_system.rs
 # Fail if another check already occupies this path.
 (set -C; cat "$here/checks/host_system.rs" > "$testfile")
-trap 'rm -f "$testfile" "$tmp/sophia-system" "$tmp/sophia-battery" "$tmp/sophia-volume"; rmdir "$tmp"' EXIT
+trap 'rm -f "$testfile" "$tmp/sophia-system" "$tmp/sophia-battery" "$tmp/sophia-volume" "$tmp/sophia-network" "$tmp/route_probe"; rmdir "$tmp"' EXIT
 cargo-slot sophia cargo test --offline --locked -p sophia-launch-authentication "$@" --test host_system -- --nocapture --test-threads=1
 # macOS checked volume above, on this Mac's own speakers.
 if [ "$(uname -s)" = Linux ]; then

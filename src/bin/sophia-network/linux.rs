@@ -12,9 +12,31 @@ const SOCKET: &str = "SOPHIA_SERVICE_HOST_FD";
 /// value is withdrawn.
 const PATIENCE: Duration = Duration::from_millis(500);
 
-/// `ethtool_link_settings`, whose first number is the command.
-type LinkSettings = [u32; 12];
+/// Room for `ethtool_drvinfo`, the longer of the two structures asked for. The first
+/// number of each is the command.
+type Answer = [u32; 49];
+const GET_DRIVER: u32 = 3;
 const GET_LINK_SETTINGS: u32 = 0x4c;
+/// Mobile modems and phones that look like Ethernet. The last three also drive some
+/// real USB adapters, and nothing here tells those apart.
+const NOT_SURELY_WIRED: [&[u8]; 10] = [
+    b"cdc_mbim",
+    b"qmi_wwan",
+    b"huawei_cdc_ncm",
+    b"sierra_net",
+    b"kalmia",
+    b"lg-vl600",
+    b"ipheth",
+    b"cdc_ncm",
+    b"cdc_ether",
+    b"rndis_host",
+];
+
+fn may_be_modem(answer: &Answer) -> bool {
+    let name: Vec<u8> = answer[1..9].iter().flat_map(|n| n.to_ne_bytes()).collect();
+    let name = name.split(|byte| *byte == 0).next();
+    name.is_none_or(|name| name.is_empty() || NOT_SURELY_WIRED.contains(&name))
+}
 
 pub struct Source {
     socket: OwnedFd,
@@ -178,7 +200,7 @@ impl Source {
     }
 
     /// Asks a device something that takes a name and fills in an answer.
-    fn asks(&self, name: &str, question: libc::c_ulong, answer: &mut LinkSettings) -> bool {
+    fn asks(&self, name: &str, question: libc::c_ulong, answer: &mut Answer) -> bool {
         // SAFETY: an all-zero request is valid.
         let mut request: libc::ifreq = unsafe { std::mem::zeroed() };
         if name.len() >= request.ifr_name.len() {
@@ -189,22 +211,28 @@ impl Source {
         }
         request.ifr_ifru.ifru_data = answer.as_mut_ptr().cast();
         // SAFETY: the wireless question writes at most 16 bytes into the request. The
-        // other writes one `ethtool_link_settings` to `answer`, whose count of zero
-        // words asks for nothing after it.
+        // other writes one `ethtool_drvinfo` or one shorter `ethtool_link_settings`
+        // to `answer`. The latter's count of zero words asks for nothing after it.
         unsafe { libc::ioctl(self.socket.as_raw_fd(), question as _, &raw mut request) == 0 }
     }
 
     /// Tells Wi-Fi from wire. The kernel refuses the older wireless question for
     /// Wi-Fi 7 as it does for a wired device, but only a wired one has link settings.
     fn medium(&self, name: &str) -> Kind {
-        let mut settings = LinkSettings::default();
-        settings[0] = GET_LINK_SETTINGS;
-        if self.asks(name, libc::SIOCGIWNAME, &mut settings) {
-            Kind::Wifi
-        } else if self.asks(name, libc::SIOCETHTOOL, &mut settings) {
-            Kind::Wired
-        } else {
-            Kind::Other
+        let ask = |question, command| {
+            let mut answer: Answer = [0; 49];
+            answer[0] = command;
+            self.asks(name, question, &mut answer).then_some(answer)
+        };
+        if ask(libc::SIOCGIWNAME, 0).is_some() {
+            return Kind::Wifi;
+        }
+        if ask(libc::SIOCETHTOOL, GET_LINK_SETTINGS).is_none() {
+            return Kind::Other;
+        }
+        match ask(libc::SIOCETHTOOL, GET_DRIVER) {
+            Some(answer) if !may_be_modem(&answer) => Kind::Wired,
+            _ => Kind::Other,
         }
     }
 
@@ -234,7 +262,9 @@ impl Source {
                 .extend(routes.map(|&(_, link)| Route { link, main: true }));
         }
         for (mut link, name) in found {
-            if link.kind == Kind::Wired {
+            // Asking wakes a sleeping device, so leave alone those that do not matter.
+            let routed = host.routes.iter().any(|route| route.link == link.index);
+            if link.kind == Kind::Wired && link.running && routed {
                 link.kind = self.medium(&name);
             }
             host.links.push(link);

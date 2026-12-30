@@ -88,6 +88,77 @@ fn volume_inside_protection_domain() {
     exercise(provider("SOPHIA_VOLUME_PROVIDER"), ServiceId::Volume);
 }
 
+/// On Linux this waits until Session passes the provider its socket.
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn network_inside_protection_domain() {
+    exercise(provider("NETWORK_PROVIDER"), ServiceId::Network);
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn only_a_network_provider_reads_the_routes() {
+    use sophia_runtime::{
+        LaunchChannel, ProcessLaunchSpec, ProcessSupervisor, ProtectionDomainSpec,
+        SupervisedProcessKind,
+    };
+    use std::io::Read;
+    let program = provider("ROUTE_PROBE");
+    for service in [
+        ServiceId::System,
+        ServiceId::Battery,
+        ServiceId::Volume,
+        ServiceId::Network,
+    ] {
+        let spec = ProcessLaunchSpec::new(&program)
+            .process_group()
+            .protection_domain(ProtectionDomainSpec::procage_service(service));
+        let mut supervisor = ProcessSupervisor::new(SupervisedProcessKind::ServiceProvider, spec);
+        let (_owner, channel) = LaunchChannel::reserve(1).unwrap();
+        let mut role = supervisor.start_with_private_role(channel).unwrap();
+        role.set_nonblocking(false).unwrap();
+        role.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let mut answers = [2; 3];
+        let read = role.read_exact(&mut answers);
+        supervisor.terminate().unwrap();
+        read.unwrap();
+        println!("{service:?} may read the interfaces and routes: {answers:?}");
+        assert_eq!(answers, [u8::from(service == ServiceId::Network); 3]);
+    }
+}
+
+/// Needs a computer with a connection. Prints its kind and speeds, never more.
+fn check_network(services: &HostServices, mut tick: impl FnMut()) {
+    let current = || services.state().network.current().1;
+    let active = || services.state().network.demand().is_some_and(|d| d.active);
+    until(&mut tick, || services.state().network.demand().is_some());
+    assert!(!active());
+    services.state().network.set_readers(1, Instant::now());
+    for cycle in 0..2 {
+        services.state().set_locked(false, Instant::now());
+        // The first reading has no speeds, and no false peak.
+        for speeds in [false, true] {
+            until(&mut tick, || {
+                matches!(
+                    current(),
+                    ServiceState::Available(NetworkFacts { received_bytes_per_second, .. })
+                        if received_bytes_per_second.is_some() == speeds
+                )
+            });
+            println!("cycle {cycle} {:?}", current());
+        }
+        if cycle == 0 {
+            services.state().set_locked(true, Instant::now());
+        } else {
+            services.state().network.set_readers(0, Instant::now());
+        }
+        let idle = Instant::now();
+        until(&mut tick, || idle.elapsed() > Duration::from_millis(1200));
+        assert!(!active());
+        assert_eq!(current(), ServiceState::Waiting);
+    }
+}
+
 #[cfg(test)]
 fn provider(key: &str) -> PathBuf {
     PathBuf::from(std::env::var_os(key).unwrap())
@@ -331,6 +402,7 @@ fn exercise(program: PathBuf, service: ServiceId) {
         ServiceId::System => check_samples(services, tick),
         ServiceId::Battery => check_battery(services, tick),
         ServiceId::Volume => check_volume(services, tick),
+        ServiceId::Network => check_network(services, tick),
     };
     let publication = LaunchService::default();
     let mut launches = LaunchCoordinator::new(publication.clone(), shared::namespaces());
@@ -400,7 +472,7 @@ fn exercise(program: PathBuf, service: ServiceId) {
             ServiceId::Battery => {
                 battery::grant(domain, std::path::Path::new(battery::SUPPLIES)).unwrap()
             }
-            ServiceId::System | ServiceId::Volume => domain,
+            ServiceId::System | ServiceId::Volume | ServiceId::Network => domain,
         };
         let spec = ProcessLaunchSpec::new(program)
             .env(SOPHIA_SERVICE_9P_SOCKET_ENV, transport.socket_path())

@@ -120,3 +120,21 @@ fn an_answer_that_was_given_up_does_not_spoil_the_next() {
     assert!(network.host.ask(question, 0, now, |_| Ok(())).is_err());
     assert!(!network.host.read().unwrap().links.is_empty());
 }
+
+#[test]
+fn a_modem_that_looks_like_ethernet_is_not_called_wired() {
+    let answer = |name: &[u8]| {
+        let mut answer: Answer = [0; 49];
+        for (at, byte) in name.iter().enumerate() {
+            let mut word = answer[1 + at / 4].to_ne_bytes();
+            word[at % 4] = *byte;
+            answer[1 + at / 4] = u32::from_ne_bytes(word);
+        }
+        answer
+    };
+    assert!(may_be_modem(&answer(b"cdc_mbim")));
+    assert!(may_be_modem(&answer(b"qmi_wwan")));
+    assert!(may_be_modem(&answer(b"")));
+    assert!(!may_be_modem(&answer(b"r8152")));
+    assert!(!may_be_modem(&answer(&[b'x'; 32])));
+}
