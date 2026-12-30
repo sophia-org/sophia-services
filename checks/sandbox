@@ -1,0 +1,23 @@
+#!/bin/sh
+# Run from sophia-services. The argument is a disposable Sophia worktree.
+set -eu
+here=$(pwd -P)
+sophia=$(cd "${1:?give a disposable Sophia worktree}" && pwd -P)
+case $(uname -s) in
+    Darwin) set -- --features procage-headless ;;
+    Linux) set -- ;;
+    *) echo "This check requires macOS or Linux" >&2; exit 1 ;;
+esac
+tmp=$(mktemp -d)
+trap 'rm -f "$tmp/sophia-system"; rmdir "$tmp"' EXIT
+export SYSTEM_PROVIDER="$tmp/sophia-system"
+cargo-slot sophia-services sh -ec '
+    cargo build --offline --locked
+    cp "$CARGO_TARGET_DIR/debug/sophia-system" "$SYSTEM_PROVIDER"
+'
+cd "$sophia"
+testfile=crates/sophia-launch-authentication/tests/host_system.rs
+# Fail if another check already occupies this path.
+(set -C; cat "$here/checks/host_system.rs" > "$testfile")
+trap 'rm -f "$testfile" "$tmp/sophia-system"; rmdir "$tmp"' EXIT
+cargo-slot sophia cargo test --offline --locked -p sophia-launch-authentication "$@" --test host_system -- --nocapture

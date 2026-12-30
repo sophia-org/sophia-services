@@ -1,0 +1,21 @@
+#!/bin/bash
+# Run from sophia-services on the Mac with the full ARM64 development bundle.
+set -euo pipefail
+[ "$#" -eq 5 ] || { echo "usage: checks/puredarwin SOPHIA PUREDARWIN PROCAGE KERNEL BUNDLE" >&2; exit 2; }
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+export MACOSX_DEPLOYMENT_TARGET=15.0
+export PROVIDER_OUT="$tmp"
+cargo-slot sophia-services bash -ec '
+    cargo build --locked --offline
+    cp "$CARGO_TARGET_DIR/debug/sophia-system" "$PROVIDER_OUT/system"
+    strip -x "$PROVIDER_OUT/system"
+'
+# Only the temporary archive receives the external owner example.
+mkdir "$tmp/source"
+git -C "$1" archive HEAD | tar xf - -C "$tmp/source"
+cp checks/host_system.rs "$tmp/source/crates/sophia-launch-authentication/examples/headless_provider.rs"
+pd=$(cd "$2" && pwd -P)
+fork=$(cd "$3" && pwd -P)
+(cd "$1" && cargo-slot sophia-procage bash "$tmp/source/tools/darwin/build-private-session" "$pd" "$fork" "$tmp" provider)
+PYTHONPATH="$tmp/source/tools/darwin" python3 -B checks/guest.py "$tmp" "$4" "$5"
