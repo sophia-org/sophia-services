@@ -143,6 +143,7 @@ fn exercise(program: PathBuf, service: ServiceId) {
     let check = |services: &HostServices, tick: &mut dyn FnMut()| match service {
         ServiceId::System => check_samples(services, tick),
         ServiceId::Battery => check_battery(services, tick),
+        ServiceId::Volume => unreachable!("Sophia has its own test for it"),
     };
     let publication = LaunchService::default();
     let mut launches = LaunchCoordinator::new(publication.clone(), shared::namespaces());
@@ -214,7 +215,7 @@ fn exercise(program: PathBuf, service: ServiceId) {
             ServiceId::Battery => {
                 battery::grant(domain, std::path::Path::new(battery::SUPPLIES)).unwrap()
             }
-            ServiceId::System => domain,
+            ServiceId::System | ServiceId::Volume => domain,
         };
         let spec = ProcessLaunchSpec::new(program)
             .env(SOPHIA_SERVICE_9P_SOCKET_ENV, transport.socket_path())

@@ -107,6 +107,7 @@ named Unix socket. On Darwin this is an inherited Unix stream.
 
 Use a disposable Sophia worktree with the Linux battery grants
 (`009e4b5f8`) or Darwin provider selection (`b154f3582`), as appropriate.
+Both now also need the `volume` service from task t110.
 The check requires `cargo-slot` and the platform's Sophia build dependencies.
 On macOS the linker may also need the Homebrew libxkbcommon library path.
 
@@ -114,7 +115,7 @@ On macOS the linker may also need the Homebrew libxkbcommon library path.
 checks/sandbox /path/to/disposable/sophia
 ```
 
-The script builds the two providers, temporarily installs one test
+The script builds the providers, temporarily installs one test
 file in the disposable Sophia checkout and removes it on exit. The test uses
 Sophia's launch coordinator, Factotum, service export and process supervisor.
 It launches each binary under Bubblewrap on Linux or Procage on macOS.
@@ -124,6 +125,11 @@ test. No bar or physical login is involved. Set `BATTERY_EXPECT=available`
 on a laptop or `BATTERY_EXPECT=unsupported` on a host without a battery to
 require that outcome. Run once with the charger connected and once without.
 The Linux check uses Session's own power file selection code.
+
+On Linux the script then runs Sophia's test of `sophia-volume` against simulated
+sound. A sandboxed reader sets the level, mutes and switches devices, and waits
+for each change to show. macOS has no such test yet, because Sophia does not
+grant the sound service there.
 
 ## Full ARM64 PureDarwin guest
 
