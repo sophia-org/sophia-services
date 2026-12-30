@@ -139,70 +139,82 @@ fn the_host_accepts_its_own_values() {
     assert_eq!(facts(&before, &mut ids), facts(&after, &mut ids));
 }
 
-/// Really changes the sound, so it runs only under `checks/with-simulated-sound`.
-#[cfg(target_os = "linux")]
+/// Really changes the sound, so it runs only where the devices are simulated.
 #[test]
-#[ignore = "needs checks/with-simulated-sound"]
+#[ignore = "needs simulated devices"]
 fn a_simulated_host_obeys_and_announces_each_change() {
     use rustix::event::{PollFd, PollFlags, Timespec, poll};
     assert!(std::env::var_os("SIMULATED_SOUND").is_some());
 
-    fn heard(host: &mut host::Host) {
-        let limit = Timespec {
-            tv_sec: 2,
-            tv_nsec: 0,
-        };
-        let changes = host.changes().expect("connected");
-        let ready = poll(&mut [PollFd::new(&changes, PollFlags::IN)], Some(&limit)).unwrap();
-        assert_eq!(ready, 1, "no notice arrived");
-        host.changed();
-    }
     fn read(host: &mut host::Host) -> Sound {
         let Ok(sound) = host.read() else {
-            panic!("no sound server");
+            panic!("no sound service");
         };
         sound
     }
-    /// Notices may precede the value that they announce.
-    fn until(host: &mut host::Host, reached: impl Fn(&Sound) -> bool) {
+    fn change(
+        host: &mut host::Host,
+        (direction, key): (Direction, &str),
+        change: Change,
+        reached: impl Fn(&Side) -> bool,
+    ) {
+        let outcome = host.apply(direction, key, change);
+        assert_eq!(outcome, ActionOutcome::Done, "{direction:?} {change:?}");
+        // A host without notices is compared often instead.
+        let notices = host.changes().map(|changes| {
+            let limit = Timespec {
+                tv_sec: 2,
+                tv_nsec: 0,
+            };
+            poll(&mut [PollFd::new(&changes, PollFlags::IN)], Some(&limit)).unwrap()
+        });
+        match notices {
+            Some(heard) => assert_eq!(heard, 1, "no notice of {change:?}"),
+            None => assert!(host.compare_ms().is_some_and(|every| every <= 250)),
+        }
+        host.changed();
+        // A notice may precede the value that it announces.
         for _ in 0..100 {
-            if reached(&read(host)) {
+            let sound = read(host);
+            if reached(match direction {
+                Direction::Output => &sound.output,
+                Direction::Input => &sound.input,
+            }) {
                 return;
             }
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
-        panic!("the change never showed");
+        panic!("{direction:?} never showed {change:?}");
     }
 
     let mut host = host::Host::new().unwrap();
     let sound = read(&mut host);
     assert_eq!(sound.output.devices.len(), 2);
-    assert_eq!(sound.input.devices.len(), 1, "monitors are not microphones");
-    for (direction, key) in [
-        (Direction::Output, "Speakers"),
-        (Direction::Input, "Microphone"),
+    assert!(!sound.input.devices.is_empty());
+    for (direction, side) in [
+        (Direction::Output, &sound.output),
+        (Direction::Input, &sound.input),
     ] {
-        let pick = move |sound: &Sound| match direction {
-            Direction::Output => sound.output.clone(),
-            Direction::Input => sound.input.clone(),
-        };
+        let at = (direction, side.default.as_deref().expect("a default"));
         for level in [250, 0, 1000] {
-            let outcome = host.apply(direction, key, Change::Level(level));
-            assert_eq!(outcome, ActionOutcome::Done);
-            heard(&mut host);
-            until(&mut host, |s| pick(s).level_permille == Some(level));
+            change(&mut host, at, Change::Level(level), |side| {
+                side.level_permille == Some(level)
+            });
         }
         for muted in [true, false] {
-            let outcome = host.apply(direction, key, Change::Mute(muted));
-            assert_eq!(outcome, ActionOutcome::Done);
-            heard(&mut host);
-            until(&mut host, |s| pick(s).muted == Some(muted));
+            change(&mut host, at, Change::Mute(muted), |side| {
+                side.muted == Some(muted)
+            });
         }
     }
-    let outcome = host.apply(Direction::Output, "Headphones", Change::Default);
-    assert_eq!(outcome, ActionOutcome::Done);
-    heard(&mut host);
-    until(&mut host, |s| {
-        s.output.default.as_deref() == Some("Headphones")
-    });
+    let output = &sound.output;
+    let mut others = output.devices.iter().map(|found| &found.key);
+    let other = others.find(|key| Some(*key) != output.default.as_ref());
+    let other = other.expect("a second output");
+    change(
+        &mut host,
+        (Direction::Output, other),
+        Change::Default,
+        |side| side.default.as_ref() == Some(other),
+    );
 }

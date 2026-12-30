@@ -2,8 +2,10 @@
 
 `sophia-system` supplies CPU use, online logical processor count, memory and
 swap to Sophia. `sophia-battery` reports charge, flow, external power and
-the host's time estimate. Session launches them separately and grants each
-only its own service. Both use the public Rust SDK and run headless.
+the host's time estimate. `sophia-volume` reports sound devices, level and
+mute, and changes them when Session asks. Session launches each separately
+and grants it only its own service. All use the public Rust SDK and run
+headless.
 
 The system provider waits for active demand. Its first sample omits CPU use because
 there is no earlier reading to compare. Each change of demand discards that
@@ -48,6 +50,40 @@ seconds. It leaves missing, negative and zero estimates absent.
 
 A confirmed empty list means `Unsupported`. A read failure means `Waiting`,
 which allows recovery within the connection.
+
+## Volume
+
+Use `sophia-volume` for a revision 3 volume provider. It takes no arguments,
+opens no audio stream and reads only while demand is active. It refreshes an
+unchanged reading after eight seconds. It performs each change once and
+answers `Done`, `Refused` or `Failed`. A new level keeps the balance between
+channels and never goes above the normal maximum.
+
+- Linux speaks the PulseAudio protocol, which PipeWire also serves, to the one
+  socket named by `PULSE_SERVER`. Monitor sources are not listed as
+  microphones. If the server goes away, the provider sends `Waiting` and tries
+  again once per second.
+- macOS uses Core Audio device properties and needs a lookup of
+  `com.apple.audio.audiohald`. A device without a settable volume or mute is
+  reported that way.
+- FreeBSD uses `/dev/mixerN` and `hw.snd.default_unit`. One default serves both
+  directions, so the facts are marked linked. The system announces no changes,
+  so the provider compares four times per second while someone is reading.
+  FreeBSD stores levels in hundredths. Sophia cannot launch this provider
+  confined yet.
+
+Two tests need devices and are ignored by default. The first writes back only
+the values that it just read. The second really changes the sound, so it
+refuses to run unless `SIMULATED_SOUND` is set. On Linux, this script starts a
+private PipeWire with simulated devices and sets it:
+
+```sh
+cargo test --bin sophia-volume the_host_accepts_its_own_values -- --ignored
+checks/with-simulated-sound cargo test --bin sophia-volume -- --ignored
+```
+
+On FreeBSD, build with `--bin sophia-volume`, because the other providers do not
+support it. Set `SIMULATED_SOUND` only in a guest with two emulated sound cards.
 
 ## Build
 

@@ -5,7 +5,7 @@ edition = "2024"
 rust-version = "1.96"
 license = "BSD-3-Clause"
 publish = false
-description = "Demand-driven system and battery providers for Sophia"
+description = "Demand-driven system, battery and volume providers for Sophia"
 
 [dependencies]
 libc = "0.2"

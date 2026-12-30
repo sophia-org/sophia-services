@@ -10,6 +10,9 @@ use sophia_service_client::{
 use sophia_system::provider::{self, Provider};
 use std::os::fd::BorrowedFd;
 
+#[cfg(target_os = "freebsd")]
+#[path = "freebsd.rs"]
+mod host;
 #[cfg(target_os = "linux")]
 #[path = "linux.rs"]
 mod host;
