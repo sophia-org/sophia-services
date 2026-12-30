@@ -8,7 +8,7 @@ use sophia_service_client::{
 use std::{
     env, io,
     os::{
-        fd::{FromRawFd, OwnedFd},
+        fd::{BorrowedFd, FromRawFd, OwnedFd},
         unix::net::UnixStream,
     },
     time::{Duration, Instant},
@@ -36,6 +36,25 @@ pub trait Provider {
     const SERVICE: Service;
     fn demand(&mut self, demand: Option<Demand>);
     fn sample(&mut self, session: &mut Session, now: u64) -> Result<(), Error>;
+
+    /// When to sample next, if nothing changes before then.
+    fn next_sample(&self, now: u64) -> u64 {
+        now + INTERVAL_MS
+    }
+
+    /// Readable when the host has announced a change.
+    fn changes(&self) -> Option<BorrowedFd<'_>> {
+        None
+    }
+
+    /// Take what `changes` announced. The next sample is then due at once.
+    fn changed(&mut self) {}
+
+    /// Perform and answer what Session asks. True when the host may have
+    /// changed, so that the next sample is due at once.
+    fn act(&mut self, _session: &mut Session, _now: u64) -> Result<bool, Error> {
+        Ok(false)
+    }
 }
 
 pub fn run<P: Provider>(mut provider: P) -> Result<(), Box<dyn std::error::Error>> {
@@ -70,17 +89,29 @@ pub fn run<P: Provider>(mut provider: P) -> Result<(), Box<dyn std::error::Error
     )
     .map_err(|e| format!("provider startup failed ({e:?})"))?;
     let mut sample_at = 0;
+    let mut generation = None;
     loop {
         session
             .dispatch(now(), 65_536)
             .map_err(|e| format!("service connection ended ({e:?})"))?;
         provider.demand(session.demand());
+        let asked = session.demand().map(|demand| demand.generation);
+        if generation != asked {
+            generation = asked;
+            sample_at = 0;
+        }
+        if provider
+            .act(&mut session, now())
+            .map_err(|e| format!("action failed ({e:?})"))?
+        {
+            sample_at = 0;
+        }
         let due = session.publish_at().map(|when| when.max(sample_at));
         if due.is_some_and(|at| now() >= at) {
             provider
                 .sample(&mut session, now())
                 .map_err(|e| format!("publish failed ({e:?})"))?;
-            sample_at = now() + INTERVAL_MS;
+            sample_at = provider.next_sample(now());
             continue;
         }
         let interest = session
@@ -96,10 +127,15 @@ pub fn run<P: Provider>(mut provider: P) -> Result<(), Box<dyn std::error::Error
         if interest.writable {
             flags |= PollFlags::OUT;
         }
-        let mut fds = [PollFd::from_borrowed_fd(
+        let mut fds = vec![PollFd::from_borrowed_fd(
             session.fd().ok_or("closed service")?,
             flags,
         )];
+        // Without demand a change is read later, with everything else.
+        let watching = due.is_some();
+        if let Some(changes) = provider.changes().filter(|_| watching) {
+            fds.push(PollFd::from_borrowed_fd(changes, PollFlags::IN));
+        }
         let wake = session.next_wake().into_iter().chain(due).min();
         let timeout = wake
             .map(|at| Duration::from_millis(at.saturating_sub(now())).try_into())
@@ -107,6 +143,11 @@ pub fn run<P: Provider>(mut provider: P) -> Result<(), Box<dyn std::error::Error
         match poll(&mut fds, timeout.as_ref()) {
             Ok(_) | Err(rustix::io::Errno::INTR) => {}
             Err(error) => return Err(error.into()),
+        }
+        if fds.get(1).is_some_and(|fd| !fd.revents().is_empty()) {
+            drop(fds);
+            provider.changed();
+            sample_at = 0;
         }
     }
 }

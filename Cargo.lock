@@ -46,7 +46,7 @@ dependencies = [
 [[package]]
 name = "sophia-9p-client"
 version = "0.4.0"
-source = "git+https://github.com/sophia-org/sophia-desktop-sdk-rs?rev=7c9ef006148252ce7d227120bf42369c1c7efd0e#7c9ef006148252ce7d227120bf42369c1c7efd0e"
+source = "git+https://github.com/sophia-org/sophia-desktop-sdk-rs?rev=7cf9e10c0619688570d3365f5faabd3dadb4cc37#7cf9e10c0619688570d3365f5faabd3dadb4cc37"
 dependencies = [
  "rustix",
  "sophia-9p-records",
@@ -56,12 +56,12 @@ dependencies = [
 [[package]]
 name = "sophia-9p-records"
 version = "0.4.0"
-source = "git+https://github.com/sophia-org/sophia-desktop-sdk-rs?rev=7c9ef006148252ce7d227120bf42369c1c7efd0e#7c9ef006148252ce7d227120bf42369c1c7efd0e"
+source = "git+https://github.com/sophia-org/sophia-desktop-sdk-rs?rev=7cf9e10c0619688570d3365f5faabd3dadb4cc37#7cf9e10c0619688570d3365f5faabd3dadb4cc37"
 
 [[package]]
 name = "sophia-launch-client"
 version = "0.4.0"
-source = "git+https://github.com/sophia-org/sophia-desktop-sdk-rs?rev=7c9ef006148252ce7d227120bf42369c1c7efd0e#7c9ef006148252ce7d227120bf42369c1c7efd0e"
+source = "git+https://github.com/sophia-org/sophia-desktop-sdk-rs?rev=7cf9e10c0619688570d3365f5faabd3dadb4cc37#7cf9e10c0619688570d3365f5faabd3dadb4cc37"
 dependencies = [
  "rustix",
  "sophia-9p-client",
@@ -70,7 +70,7 @@ dependencies = [
 [[package]]
 name = "sophia-ring-transport"
 version = "0.4.0"
-source = "git+https://github.com/sophia-org/sophia-desktop-sdk-rs?rev=7c9ef006148252ce7d227120bf42369c1c7efd0e#7c9ef006148252ce7d227120bf42369c1c7efd0e"
+source = "git+https://github.com/sophia-org/sophia-desktop-sdk-rs?rev=7cf9e10c0619688570d3365f5faabd3dadb4cc37#7cf9e10c0619688570d3365f5faabd3dadb4cc37"
 dependencies = [
  "libc",
  "rustix",
@@ -79,7 +79,7 @@ dependencies = [
 [[package]]
 name = "sophia-service-client"
 version = "0.4.0"
-source = "git+https://github.com/sophia-org/sophia-desktop-sdk-rs?rev=7c9ef006148252ce7d227120bf42369c1c7efd0e#7c9ef006148252ce7d227120bf42369c1c7efd0e"
+source = "git+https://github.com/sophia-org/sophia-desktop-sdk-rs?rev=7cf9e10c0619688570d3365f5faabd3dadb4cc37#7cf9e10c0619688570d3365f5faabd3dadb4cc37"
 dependencies = [
  "sophia-9p-client",
  "sophia-9p-records",
@@ -89,7 +89,7 @@ dependencies = [
 [[package]]
 name = "sophia-service-protocol"
 version = "0.4.0"
-source = "git+https://github.com/sophia-org/sophia-desktop-sdk-rs?rev=7c9ef006148252ce7d227120bf42369c1c7efd0e#7c9ef006148252ce7d227120bf42369c1c7efd0e"
+source = "git+https://github.com/sophia-org/sophia-desktop-sdk-rs?rev=7cf9e10c0619688570d3365f5faabd3dadb4cc37#7cf9e10c0619688570d3365f5faabd3dadb4cc37"
 
 [[package]]
 name = "sophia-system"

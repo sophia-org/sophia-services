@@ -52,7 +52,7 @@ which allows recovery within the connection.
 ## Build
 
 Use Rust 1.96 or later. The SDK dependency is pinned to
-`7c9ef006148252ce7d227120bf42369c1c7efd0e`.
+`7cf9e10c0619688570d3365f5faabd3dadb4cc37`.
 
 ```sh
 cargo test --locked

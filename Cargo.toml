@@ -10,5 +10,5 @@ description = "Demand-driven system and battery providers for Sophia"
 [dependencies]
 libc = "0.2"
 rustix = { version = "1.1", features = ["event"] }
-sophia-launch-client = { git = "https://github.com/sophia-org/sophia-desktop-sdk-rs", rev = "7c9ef006148252ce7d227120bf42369c1c7efd0e" }
-sophia-service-client = { git = "https://github.com/sophia-org/sophia-desktop-sdk-rs", rev = "7c9ef006148252ce7d227120bf42369c1c7efd0e" }
+sophia-launch-client = { git = "https://github.com/sophia-org/sophia-desktop-sdk-rs", rev = "7cf9e10c0619688570d3365f5faabd3dadb4cc37" }
+sophia-service-client = { git = "https://github.com/sophia-org/sophia-desktop-sdk-rs", rev = "7cf9e10c0619688570d3365f5faabd3dadb4cc37" }
