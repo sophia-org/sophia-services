@@ -402,6 +402,7 @@ fn exercise(program: PathBuf, service: ServiceId) {
         ServiceId::Battery => check_battery(services, tick),
         ServiceId::Volume => check_volume(services, tick),
         ServiceId::Network => check_network(services, tick),
+        _ => unreachable!("this repository has no provider for it"),
     };
     let publication = LaunchService::default();
     let mut launches = LaunchCoordinator::new(publication.clone(), shared::namespaces());
@@ -461,7 +462,7 @@ fn exercise(program: PathBuf, service: ServiceId) {
             system.clone(),
         )
         .unwrap();
-        let domain = ProtectionDomainSpec::bubblewrap([policy.role])
+        let domain = ProtectionDomainSpec::linux_namespace([policy.role])
             .unwrap()
             .path(ProtectionPath::read_only(&program))
             .unwrap()
@@ -471,7 +472,7 @@ fn exercise(program: PathBuf, service: ServiceId) {
             ServiceId::Battery => {
                 battery::grant(domain, std::path::Path::new(battery::SUPPLIES)).unwrap()
             }
-            ServiceId::System | ServiceId::Volume | ServiceId::Network => domain,
+            _ => domain,
         };
         let spec = ProcessLaunchSpec::new(program)
             .env(SOPHIA_SERVICE_9P_SOCKET_ENV, transport.socket_path())

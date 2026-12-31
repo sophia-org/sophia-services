@@ -154,7 +154,7 @@ checks/sandbox /path/to/disposable/sophia
 The script builds the providers, temporarily installs one test
 file in the disposable Sophia checkout and removes it on exit. The test uses
 Sophia's launch coordinator, Factotum, service export and process supervisor.
-It launches each binary under Bubblewrap on Linux or Procage on macOS.
+It launches each binary in Sophia's Linux namespaces or under Procage on macOS.
 It supplies the reader count and lock transitions, checks live measurements
 before and after lock and withdraws the final reader. This is a headless
 test. No bar or physical login is involved. Set `BATTERY_EXPECT=available`
